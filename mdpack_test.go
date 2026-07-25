@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestPack(t *testing.T) {
 	}
 
 	got := buf.String()
-	want := "<!-- mdpack:separator \"\\n\" -->\n<!-- mdpack:start testdata/a.md -->\n# A\n<!-- mdpack:end -->\n\n<!-- mdpack:start testdata/b.md -->\n# B\n<!-- mdpack:end -->\n"
+	want := "<!-- mdpack:separator \"\\n\" -->\n<!-- mdpack:start testdata/a.md -->\n---\ntitle: Document A\nauthor: Example Author\ndate: 2026-07-25\n---\n\n# A\n<!-- mdpack:end -->\n\n<!-- mdpack:start testdata/b.md -->\n# B\n<!-- mdpack:end -->\n"
 	if got != want {
 		t.Fatalf("unexpected output:\n got: %q\nwant: %q", got, want)
 	}
@@ -31,7 +32,7 @@ func TestPackWithCustomSeparator(t *testing.T) {
 	}
 
 	got := buf.String()
-	want := "<!-- mdpack:separator \"---\\n\" -->\n<!-- mdpack:start testdata/a.md -->\n# A\n<!-- mdpack:end -->\n---\n<!-- mdpack:start testdata/b.md -->\n# B\n<!-- mdpack:end -->\n"
+	want := "<!-- mdpack:separator \"---\\n\" -->\n<!-- mdpack:start testdata/a.md -->\n---\ntitle: Document A\nauthor: Example Author\ndate: 2026-07-25\n---\n\n# A\n<!-- mdpack:end -->\n---\n<!-- mdpack:start testdata/b.md -->\n# B\n<!-- mdpack:end -->\n"
 	if got != want {
 		t.Fatalf("unexpected output:\n got: %q\nwant: %q", got, want)
 	}
@@ -109,3 +110,97 @@ func TestAddToPackage(t *testing.T) {
 		t.Fatalf("unexpected files: %v", listedFiles)
 	}
 }
+
+func TestWriter(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf, "\n")
+
+	// Create and write first file
+	f1, err := w.Create("file1.md")
+	if err != nil {
+		t.Fatalf("Create file1 failed: %v", err)
+	}
+	if _, err := f1.Write([]byte("Content 1")); err != nil {
+		t.Fatalf("Write file1 failed: %v", err)
+	}
+	if err := f1.Close(); err != nil {
+		t.Fatalf("Close file1 failed: %v", err)
+	}
+
+	// Create and write second file
+	f2, err := w.Create("file2.md")
+	if err != nil {
+		t.Fatalf("Create file2 failed: %v", err)
+	}
+	if _, err := f2.Write([]byte("Content 2")); err != nil {
+		t.Fatalf("Write file2 failed: %v", err)
+	}
+	if err := f2.Close(); err != nil {
+		t.Fatalf("Close file2 failed: %v", err)
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close writer failed: %v", err)
+	}
+
+	// Verify output contains both files
+	output := buf.String()
+	if !bytes.Contains(buf.Bytes(), []byte("file1.md")) {
+		t.Fatal("Output doesn't contain file1")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("file2.md")) {
+		t.Fatal("Output doesn't contain file2")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("Content 1")) {
+		t.Fatal("Output doesn't contain content 1")
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("Content 2")) {
+		t.Fatal("Output doesn't contain content 2")
+	}
+
+	// Verify separator is present
+	if !strings.Contains(output, "<!-- mdpack:separator") {
+		t.Fatal("Output doesn't contain separator metadata")
+	}
+}
+
+func TestReader(t *testing.T) {
+	// Create a package using Writer
+	var buf bytes.Buffer
+	w := NewWriter(&buf, "\n")
+
+	f1, _ := w.Create("file1.md")
+	f1.Write([]byte("Content 1"))
+	f1.Close()
+
+	f2, _ := w.Create("file2.md")
+	f2.Write([]byte("Content 2"))
+	f2.Close()
+
+	w.Close()
+
+	// Read it back using Reader
+	r, err := NewReader(&buf)
+	if err != nil {
+		t.Fatalf("NewReader failed: %v", err)
+	}
+
+	if len(r.File) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(r.File))
+	}
+
+	if r.File[0].Name != "file1.md" {
+		t.Fatalf("expected file1.md, got %s", r.File[0].Name)
+	}
+	if string(r.File[0].Content) != "Content 1" {
+		t.Fatalf("expected 'Content 1', got %q", r.File[0].Content)
+	}
+
+	if r.File[1].Name != "file2.md" {
+		t.Fatalf("expected file2.md, got %s", r.File[1].Name)
+	}
+	if string(r.File[1].Content) != "Content 2" {
+		t.Fatalf("expected 'Content 2', got %q", r.File[1].Content)
+	}
+}
+
